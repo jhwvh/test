@@ -6,7 +6,7 @@
 
 ### Model
 
-![model](assets/Fig. 1.jpg)
+![model](assets/MainModel.jpg)
 
 ### Usage
 

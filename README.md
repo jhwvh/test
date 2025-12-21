@@ -58,7 +58,7 @@ For bert models, you also can download [Bert-Base, Chinese](https://storage.goog
 
 2. Clone this repo and install requirements.
 ```
-git clone https://github.com/
+git clone https://github.com/jhwvh/LESCT
 cd LESCT
 conda create --name LESCT python=3.10
 source activate LESCT

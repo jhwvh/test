@@ -28,8 +28,8 @@ def setup_seed(seed):
 def run(args):
     if not os.path.exists(args.model_save_dir):
         os.makedirs(args.model_save_dir)
-    args.model_save_path = os.path.join(args.model_save_dir,\
-                                        f'{args.modelName}-{args.datasetName}-{args.train_mode}.pth')
+    args.model_save_path = os.path.join(args.model_save_dir,
+                                    f'{args.modelName}-{args.datasetName}-{args.train_mode}-seed{args.seed}.pth')
     
     if len(args.gpu_ids) == 0 and torch.cuda.is_available():
         # load free-most gpu
@@ -169,29 +169,8 @@ def run_normal(args):
         model_results.append(test_results)
 
     criterions = list(model_results[0].keys())
-    # load other results
-    save_path = os.path.join(args.res_save_dir, \
-                        f'{args.datasetName}-{args.train_mode}.csv')
-    if not os.path.exists(args.res_save_dir):
-        os.makedirs(args.res_save_dir)
-    if os.path.exists(save_path):
-        df = pd.read_csv(save_path)
-    else:
-        df = pd.DataFrame(columns=["Model"] + criterions)
-
-    # # save results-mean
-    # res = [args.modelName]
-    # for c in criterions:
-    #     values = [r[c] for r in model_results]
-    #     mean = round(np.mean(values)*100, 2)
-    #     std = round(np.std(values)*100, 2)
-    #     res.append((mean, std))
-    # df.loc[len(df)] = res
-    # df.to_csv(save_path, index=None)
-    # logger.info('Results are added to %s...' %(save_path))
 
     def _score_for_best(res_dict):
-        # smaller score => better
         s = 0.0
         if 'MAE' in res_dict:
             try:
@@ -282,9 +261,9 @@ def parse_args():
 if __name__ == '__main__':
     args = parse_args()
     logger = set_log(args)
-    for data_name in ['sims', 'mosi', 'mosei']:
+    for data_name in ['mosi', 'mosei', 'sims']:
         args.datasetName = data_name
-        args.seeds = [1111,1112, 1113, 1114, 1115]
+        args.seeds = [1111, 1112, 1113, 1114, 1115]
         if args.is_tune:
             run_tune(args, tune_times=50)
         else:

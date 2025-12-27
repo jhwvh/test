@@ -26,6 +26,8 @@ class LESCT():
         self.args.tasks = "MTAV"
         self.metrics = MetricsTop(args.train_mode).getMetics(args.datasetName)
 
+        self.use_gt_single_labels = (hasattr(args, 'datasetName') and str(args.datasetName).lower() == 'sims')
+
         self.feature_map = {
             'fusion': torch.zeros(args.train_samples, args.post_fusion_dim, requires_grad=False).to(args.device),
             'text': torch.zeros(args.train_samples, args.post_text_dim, requires_grad=False).to(args.device),
@@ -76,33 +78,36 @@ class LESCT():
     def do_train(self, model, dataloader):
         bert_no_decay = ['bias', 'LayerNorm.bias', 'LayerNorm.weight']
         bert_params = list(model.Model.text_model.named_parameters())
-        audio_params = list(model.Model.audio_model.named_parameters())
-        video_params = list(model.Model.video_model.named_parameters())
 
         bert_params_decay = [p for n, p in bert_params if not any(nd in n for nd in bert_no_decay)]
         bert_params_no_decay = [p for n, p in bert_params if any(nd in n for nd in bert_no_decay)]
-        audio_params = [p for n, p in audio_params]
-        video_params = [p for n, p in video_params]
         model_params_other = [p for n, p in list(model.Model.named_parameters()) if 'text_model' not in n and \
                                 'audio_model' not in n and 'video_model' not in n]
 
         optimizer_grouped_parameters = [
             {'params': bert_params_decay, 'weight_decay': self.args.weight_decay_bert, 'lr': self.args.learning_rate_bert},
             {'params': bert_params_no_decay, 'weight_decay': 0.0, 'lr': self.args.learning_rate_bert},
-            {'params': audio_params, 'weight_decay': self.args.weight_decay_audio, 'lr': self.args.learning_rate_audio},
-            {'params': video_params, 'weight_decay': self.args.weight_decay_video, 'lr': self.args.learning_rate_video},
             {'params': model_params_other, 'weight_decay': self.args.weight_decay_other, 'lr': self.args.learning_rate_other}
         ]
         optimizer = optim.Adam(optimizer_grouped_parameters)
 
         saved_labels = {}
+        
         # init labels
         logger.info("Init labels...")
         with tqdm(dataloader['train']) as td:
             for batch_data in td:
                 labels_m = batch_data['labels']['M'].view(-1).to(self.args.device)
                 indexes = batch_data['index'].view(-1)
-                self.init_labels(indexes, labels_m)
+
+                if self.use_gt_single_labels:
+                    labels_dict = {}
+                    for k, v in batch_data['labels'].items():
+                        labels_dict[k] = v.view(-1)  
+                    self.init_labels_from_dataset(indexes, labels_dict)
+                else:
+                    self.init_labels(indexes, labels_m)
+
 
         # initilize results
         logger.info("Start training...")
@@ -153,12 +158,13 @@ class LESCT():
                     # backward
                     loss.backward()
                     train_loss += loss.item()
+                
                     # update features
                     f_fusion = outputs['Feature_f'].detach()
                     f_text = outputs['Feature_t'].detach()
                     f_audio = outputs['Feature_a'].detach()
                     f_vision = outputs['Feature_v'].detach()
-                    if epochs > 1:
+                    if epochs > 1 and (not self.use_gt_single_labels):
                         self.update_labels(f_fusion, f_text, f_audio, f_vision, epochs, indexes, outputs)
 
                     self.update_features(f_fusion, f_text, f_audio, f_vision, indexes)
@@ -239,6 +245,15 @@ class LESCT():
     def weighted_loss(self, y_pred, y_true, indexes=None, mode='fusion'):
         y_pred = y_pred.view(-1)
         y_true = y_true.view(-1)
+
+        # if self.use_gt_single_labels:
+        #     weighted = torch.ones_like(y_pred)
+        # else:
+        #     if mode == 'fusion':
+        #         weighted = torch.ones_like(y_pred)
+        #     else:
+        #         weighted = torch.tanh(torch.abs(self.label_map[mode][indexes] - self.label_map['fusion'][indexes]))
+    
         if mode == 'fusion':
             weighted = torch.ones_like(y_pred)
         else:
@@ -266,6 +281,17 @@ class LESCT():
         update_single_center(mode='text')
         update_single_center(mode='audio')
         update_single_center(mode='vision')
+
+    def init_labels_from_dataset(self, indexes, labels_dict):
+        if 'M' in labels_dict:
+            self.label_map['fusion'][indexes] = labels_dict['M'].view(-1).to(self.args.device)
+        if 'T' in labels_dict:
+            self.label_map['text'][indexes] = labels_dict['T'].view(-1).to(self.args.device)
+        if 'A' in labels_dict:
+            self.label_map['audio'][indexes] = labels_dict['A'].view(-1).to(self.args.device)
+        if 'V' in labels_dict:
+            self.label_map['vision'][indexes] = labels_dict['V'].view(-1).to(self.args.device)
+    
     
     def init_labels(self, indexes, m_labels):
         self.label_map['fusion'][indexes] = m_labels
@@ -279,22 +305,17 @@ class LESCT():
             d_sp = torch.norm(f_single - self.center_map[mode]['pos'], dim=-1) 
             d_sn = torch.norm(f_single - self.center_map[mode]['neg'], dim=-1) 
             delta_s = (d_sn - d_sp) / (d_sp + MIN)
-            # d_s_pn = torch.norm(self.center_map[mode]['pos'] - self.center_map[mode]['neg'], dim=-1)
-            # delta_s = (d_sn - d_sp) / (d_s_pn + MIN)
             alpha = delta_s / (delta_f + MIN)
 
             new_labels = 0.5 * alpha * self.label_map['fusion'][indexes] + \
                         0.5 * (self.label_map['fusion'][indexes] + delta_s - delta_f)
             new_labels = torch.clamp(new_labels, min=-self.args.H, max=self.args.H)
-            # new_labels = torch.tanh(new_labels) * self.args.H
 
             n = cur_epoches
             self.label_map[mode][indexes] = (n - 1) / (n + 1) * self.label_map[mode][indexes] + 2 / (n + 1) * new_labels
 
         d_fp = torch.norm(f_fusion - self.center_map['fusion']['pos'], dim=-1) 
         d_fn = torch.norm(f_fusion - self.center_map['fusion']['neg'], dim=-1) 
-        # d_f_pn = torch.norm(self.center_map['fusion']['pos'] - self.center_map['fusion']['neg'], dim=-1)
-        # delta_f = (d_fn - d_fp) / (d_f_pn + MIN)
         delta_f = (d_fn - d_fp) / (d_fp + MIN)
         
         update_single_label(f_text, mode='text')

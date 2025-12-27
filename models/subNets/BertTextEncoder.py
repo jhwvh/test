@@ -22,13 +22,12 @@ class BertTextEncoder(nn.Module):
         tokenizer_class = BertTokenizer
         model_class = BertModel
         # directory is fine
-        # pretrained_weights = '/home/sharing/disk3/pretrained_embedding/Chinese/bert/pytorch'
         if language == 'en':
-            self.tokenizer = tokenizer_class.from_pretrained('/home/liudaohong/mycode/scholar/bert-base-uncased', do_lower_case=True)
-            self.model = model_class.from_pretrained('/home/liudaohong/mycode/scholar/bert-base-uncased')
+            self.tokenizer = tokenizer_class.from_pretrained('/home/mycode/scholar/bert-base-uncased', do_lower_case=True)
+            self.model = model_class.from_pretrained('/home/mycode/scholar/bert-base-uncased')
         elif language == 'cn':
-            self.tokenizer = tokenizer_class.from_pretrained('/home/liudaohong/mycode/scholar/bert-base-chinese')
-            self.model = model_class.from_pretrained('/home/liudaohong/mycode/scholar/bert-base-chinese')
+            self.tokenizer = tokenizer_class.from_pretrained('/home/mycode/scholar/bert-base-chinese')
+            self.model = model_class.from_pretrained('/home/mycode/scholar/bert-base-chinese')
         
         self.use_finetune = use_finetune
     
